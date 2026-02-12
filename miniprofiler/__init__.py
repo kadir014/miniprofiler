@@ -5,6 +5,8 @@
 
 """
 
+from typing import Callable, Any
+
 from dataclasses import dataclass
 from contextlib import contextmanager
 from time import perf_counter
@@ -58,6 +60,10 @@ class MetricSummary:
         95th percentile timing in seconds.
     p99
         99th percentile timing in seconds.
+    p01
+        1st percentile timing in seconds.
+    p05
+        5th percentile timing in seconds.
     stdev
         Standard deviation of timings in seconds.
     last
@@ -65,7 +71,7 @@ class MetricSummary:
     samples
         Number of timing samples aggregated to calculate summary statistics.
     total
-        Sum of all timing samples aggregated.
+        Sum of all timing samples aggregated in seconds.
     name
         Name of the metric.
     """
@@ -75,6 +81,8 @@ class MetricSummary:
     max: float
     p95: float
     p99: float
+    p01: float
+    p05: float
     stdev: float
     last: float
     samples: int
@@ -93,7 +101,7 @@ class Profiler:
     ```
     profiler = Profiler()
 
-    while application_running:
+    while app_running:
         with profiler.profile("some_metric"):
             # profiled, heavy code here
 
@@ -123,6 +131,8 @@ class Profiler:
             max = self.__timings[metric]["max"],
             p95 = self.__timings[metric]["p95"],
             p99 = self.__timings[metric]["p99"],
+            p01 = self.__timings[metric]["p01"],
+            p05 = self.__timings[metric]["p05"],
             stdev = self.__timings[metric]["stdev"],
             last = self.__timings[metric]["last"],
             samples = len(self.__timings[metric]["acc"]),
@@ -198,13 +208,109 @@ class Profiler:
         self.__timings[metric]["max"] = max(acc)
         self.__timings[metric]["p95"] = percentile(acc, 95.0)
         self.__timings[metric]["p99"] = percentile(acc, 99.0)
+        self.__timings[metric]["p01"] = percentile(acc, 1.0)
+        self.__timings[metric]["p05"] = percentile(acc, 5.0)
         self.__timings[metric]["last"] = value
         self.__timings[metric]["stdev"] = s_stdev
+
+
+def bench(
+        *funcs: Callable[..., Any],
+        runs: int = 10,
+        samples: int = 1000,
+        unit: str = "ms",
+        digits: int = 2,
+        table_name_gap: int = 16,
+        table_col_gap: int = 10
+        ) -> None:
+    """
+    Small benchmarking & comparison utility for a number of functions.
+
+    Parameters
+    ----------
+    funcs
+        Functions to benchmark and compare
+    runs
+        Number of total complete runs
+    samples
+        Number of iterations for each run
+    unit
+        Time unit used to display benchmarked values (e.g "ms", "s", "m", ...)
+    digits
+        Number of digits to round the values to when printing
+    table_name_gap
+        Number of characters allowed for function names in printed table
+    table_col_gap
+        Number of characters allowed for each value column in printed table
+    """
+
+    profiler = Profiler()
+
+    unit_s = {
+        "h": 1.0 / 3600.0,
+        "m": 1.0 / 60.0,
+        "s": 1.0,
+        "cs": 100.0,
+        "ms": 1000.0,
+        "us": 1000000.0,
+        "ns": 1000000000.0
+    }[unit]
+    def _avg(metric: str) -> str: return str(round(profiler[metric].avg * unit_s, digits))
+    def _p01(metric: str) -> str: return str(round(profiler[metric].p01 * unit_s, digits))
+    def _p99(metric: str) -> str: return str(round(profiler[metric].p95 * unit_s, digits))
+    def _stdev(metric: str) -> str: return str(round(profiler[metric].stdev * unit_s, digits))
+
+    with profiler.profile("please_dont_overwrite_benchmark"):
+        for func in funcs:
+            name = func.__name__
+            print(f"Benching '{name}'...")
+
+            for run_i in range(runs):
+                with profiler.profile(name):
+                    for _ in range(samples):
+                        func()
+
+                print(f"Run #{run_i}: {profiler[name].last}s")
+            
+            print()
+
+    final = profiler["please_dont_overwrite_benchmark"]
+    print(f"The benchmark is completed in {round(final.last, 3)}s ({runs * samples * len(funcs)} calls)")
+    print(f"Displaying results for {runs} runs and {samples} samples per 1 function")
+    print()
+
+    # Print timings table
+    c = table_col_gap
+    print(f"{unit:<{table_name_gap}}{'avg':<{c}}{'1st %':<{c}}{'99th %':<{c}}{'stdev':<{c}}")
+    print("─" * table_name_gap + "─" * (c * 4))
+    for func in funcs:
+        name = func.__name__
+
+        display = name
+        if len(display) >= table_name_gap:
+            display = display[:table_name_gap-4] + "..."
+
+        print(f"{display:<{table_name_gap}}{_avg(name):<{c}}{_p01(name):<{c}}{_p99(name):<{c}}{_stdev(name):<{c}}")
+    print()
+
+    # Compare functions
+    func_names = [func.__name__ for func in funcs]
+    sorted_avg = sorted(func_names, key=lambda name: profiler[name].avg)
+    sorted_stdev = sorted(func_names, key=lambda name: profiler[name].stdev)
+
+    print("Fastest to slowest by average")
+    print("─────────────────────────────")
+    print(" < ".join(sorted_avg))
+    print()
+    print("Lowest to highest standard deviation")
+    print("────────────────────────────────────")
+    print(" < ".join(sorted_stdev))
 
 
 __all__ = (
     "__version__",
     "percentile",
     "MetricSummary",
-    "Profiler"
+    "Profiler",
+    "bench"
 )
