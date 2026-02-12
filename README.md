@@ -1,5 +1,5 @@
 # miniprofiler
-Mini profiling tool for your projects
+Mini profiling tool for your projects.
 
 
 
@@ -8,7 +8,6 @@ Mini profiling tool for your projects
 from miniprofiler import Profiler
 
 profiler = Profiler()
-profiler.register("render")
 
 # Collect N samples, this can be an unlimited loop as well
 # for example your game loop
@@ -27,7 +26,7 @@ Install via PyPI:
 ```shell
 $ pip install miniprofiler
 ```
-or just copy `miniprofiler` into your project.
+or just copy-paste `miniprofiler` into your project.
 
 
 
